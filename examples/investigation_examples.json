@@ -1,0 +1,24 @@
+{
+  "_nota": "Entradas de ejemplo con IP de documentación (RFC 5737). Los resultados dependen de su cuenta.",
+  "triage_n1": {
+    "tool": "investigate_ip",
+    "arguments": {"ip": "203.0.113.25", "lookback_hours": 24, "modules": ["waf"], "detail_level": "summary"}
+  },
+  "analisis_n2": {
+    "tool": "investigate_ip",
+    "arguments": {"ip": "203.0.113.25", "lookback_hours": 168, "site_ids": ["12345"], "detail_level": "detailed"}
+  },
+  "forense_n3": {
+    "tool": "investigate_ip",
+    "arguments": {"ip": "2001:db8::1", "lookback_hours": 72, "detail_level": "forensic", "include_raw_events": true, "max_events": 200}
+  },
+  "solicitudes_sospechosas_permitidas": {
+    "tool": "get_ip_allowed_suspicious_requests",
+    "arguments": {"ip": "203.0.113.25", "lookback_hours": 24, "limit": 50}
+  },
+  "comparar": {
+    "tool": "compare_ips",
+    "arguments": {"ips": ["203.0.113.25", "198.51.100.7"], "lookback_hours": 168}
+  },
+  "capacidades": {"tool": "get_api_capabilities", "arguments": {}}
+}

@@ -1,0 +1,150 @@
+"""Recolección de eventos WAF por IP y ventana. Devuelve evidencia y estado por fuente."""
+
+import asyncio
+import ipaddress
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from imperva_mcp.context import AppContext
+from imperva_mcp.core.capabilities import MODULES, is_supported
+from imperva_mcp.core.deduplication import deduplicate
+from imperva_mcp.core.normalizer import normalize_visit
+from imperva_mcp.exceptions import ImpervaMCPError, InputValidationError, NotConfiguredError
+from imperva_mcp.models.events import NormalizedEvent
+
+VALID_MODULES = ("ato", "abp", "waf", "analytics")
+_OK = {"SUCCESS": 1.0, "NO_DATA": 1.0, "PARTIAL": 0.5}
+
+
+def validate_ip(ip: str) -> str:
+    try:
+        return str(ipaddress.ip_address(ip.strip()))
+    except (ValueError, AttributeError) as exc:
+        raise InputValidationError("Dirección IP inválida (se espera IPv4 o IPv6)") from exc
+
+
+def validate_hours(hours: int, maximum: int) -> int:
+    if not isinstance(hours, int) or isinstance(hours, bool) or not 1 <= hours <= maximum:
+        raise InputValidationError(f"lookback_hours debe estar entre 1 y {maximum}")
+    return hours
+
+
+def validate_limit(value: int, maximum: int, name: str = "max_events") -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= maximum:
+        raise InputValidationError(f"{name} debe estar entre 1 y {maximum}")
+    return value
+
+
+def validate_modules(modules: list[str]) -> list[str]:
+    bad = [m for m in modules if m not in VALID_MODULES]
+    if bad or not modules:
+        raise InputValidationError(f"modules inválido. Valores válidos: {', '.join(VALID_MODULES)}")
+    return list(dict.fromkeys(modules))
+
+
+@dataclass
+class Evidence:
+    ip: str
+    start: datetime
+    end: datetime
+    events: list[NormalizedEvent] = field(default_factory=list)
+    sources: list[dict[str, Any]] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    coverage: dict[str, str] = field(default_factory=dict)
+    limitations: list[str] = field(default_factory=list)
+
+    @property
+    def coverage_ratio(self) -> float:
+        if not self.coverage:
+            return 0.0
+        return sum(_OK.get(s, 0.0) for s in self.coverage.values()) / len(self.coverage)
+
+    @property
+    def any_success(self) -> bool:
+        return any(s in _OK for s in self.coverage.values())
+
+
+def _has_ip(visit: dict[str, Any], ip: str) -> bool:
+    ips = visit.get("clientIPs")
+    if not isinstance(ips, list) or not ips:
+        return True  # sin dato, se conserva
+    for candidate in ips:
+        try:
+            if str(ipaddress.ip_address(str(candidate))) == ip:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+async def _query_site(ctx: AppContext, site: str, ip: str, ev: Evidence, limit: int) -> None:
+    start_ms, end_ms = int(ev.start.timestamp() * 1000), int(ev.end.timestamp() * 1000)
+    try:
+        visits, truncated = await ctx.waf().get_visits(site, ip, start_ms, end_ms, limit)
+    except ImpervaMCPError as exc:
+        ev.sources.append({"source": "waf", "site_id": site, "status": exc.status})
+        ev.errors.append(f"waf site {site}: {exc.status}: {exc}")
+        return
+    events: list[NormalizedEvent] = []
+    for visit in visits:
+        if _has_ip(visit, ip):
+            events += normalize_visit(visit, ip)
+    # La API entrega días completos: se recorta a la ventana pedida.
+    events = [e for e in events if e.timestamp is None or ev.start <= e.timestamp <= ev.end]
+    ev.events += events
+    status = "PARTIAL" if truncated else ("SUCCESS" if events else "NO_DATA")
+    ev.sources.append(
+        {"source": "waf", "site_id": site, "status": status, "events": len(events),
+         "truncated": truncated}
+    )
+
+
+def _waf_status(ev: Evidence) -> str:
+    statuses = [s["status"] for s in ev.sources if s["source"] == "waf"]
+    if not statuses:
+        return "NOT_CONFIGURED"
+    good = [s for s in statuses if s in _OK]
+    if len(good) == len(statuses):
+        if "PARTIAL" in statuses:
+            return "PARTIAL"
+        return "SUCCESS" if "SUCCESS" in statuses else "NO_DATA"
+    if good:
+        return "PARTIAL"
+    return statuses[0] if len(set(statuses)) == 1 else "ERROR"
+
+
+async def collect(
+    ctx: AppContext,
+    ip: str,
+    lookback_hours: int,
+    site_ids: list[str],
+    modules: list[str],
+    max_events: int,
+) -> Evidence:
+    """Consulta los módulos pedidos. Los no soportados quedan como NOT_SUPPORTED."""
+    end = datetime.now(UTC)
+    ev = Evidence(ip=ip, start=end - timedelta(hours=lookback_hours), end=end)
+    for module in modules:
+        if module != "waf" and not is_supported(module):
+            ev.coverage[module] = "NOT_SUPPORTED"
+            ev.sources.append({"source": module, "status": "NOT_SUPPORTED",
+                               "api_status": MODULES[module]["api_status"]})
+            ev.limitations.append(f"{module}: {MODULES[module]['note']}")
+    if "waf" in modules:
+        sites = site_ids or ctx.settings.default_site_ids
+        try:
+            ctx.waf()
+            if not sites:
+                raise NotConfiguredError("Sin site_ids (parámetro o IMPERVA_SITE_IDS)")
+        except NotConfiguredError as exc:
+            ev.coverage["waf"] = exc.status
+            ev.sources.append({"source": "waf", "status": exc.status})
+            ev.errors.append(f"waf: {exc}")
+        else:
+            await asyncio.gather(*(_query_site(ctx, s, ip, ev, max_events) for s in sites))
+            ev.coverage["waf"] = _waf_status(ev)
+            ev.events = sorted(deduplicate(ev.events), key=lambda e: e.timestamp or ev.start)
+            if any(s.get("truncated") for s in ev.sources):
+                ev.limitations.append("waf: resultados truncados por max_events; datos incompletos.")
+    return ev

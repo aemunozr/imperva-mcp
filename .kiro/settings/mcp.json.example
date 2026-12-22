@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "nombre-del-mcp": {
+      "command": "uvx",
+      "args": ["nombre-del-paquete@version"],
+      "env": {
+        "VARIABLE_1": "${VARIABLE_1}"
+      },
+      "disabled": false
+    }
+  }
+}

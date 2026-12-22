@@ -1,0 +1,9 @@
+# Uso: docker compose run --rm -i imperva-mcp   (STDIO, sin puertos publicados)
+services:
+  imperva-mcp:
+    build: .
+    env_file: .env
+    stdin_open: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
