@@ -20,5 +20,13 @@
     "tool": "compare_ips",
     "arguments": {"ips": ["203.0.113.25", "198.51.100.7"], "lookback_hours": 168}
   },
+  "contrastar_alerta": {
+    "tool": "investigate_alert",
+    "arguments": {"ips": ["203.0.113.25"], "alert_time": "2026-12-21T08:00:00-03:00", "window_minutes": 10, "margin_minutes": 30, "site_ids": ["12345"]}
+  },
+  "ventana_absoluta": {
+    "tool": "investigate_ip",
+    "arguments": {"ip": "203.0.113.25", "start": "2026-12-21T07:00:00", "end": "2026-12-21T09:00:00", "site_ids": ["12345"]}
+  },
   "capacidades": {"tool": "get_api_capabilities", "arguments": {}}
 }

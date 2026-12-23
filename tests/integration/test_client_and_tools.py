@@ -232,3 +232,66 @@ async def test_herramientas_via_mcp(make_ctx):
         assert SECRET_KEY not in json.dumps(r.data)
         with pytest.raises(Exception, match="IP"):
             await c.call_tool("investigate_ip", {"ip": "xx"})
+
+
+# ---------- ventana absoluta e investigate_alert ----------
+def _ago(minutes: int) -> str:
+    from datetime import UTC, datetime, timedelta
+
+    return (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat()
+
+
+async def test_investigate_con_start_end_recorta(make_ctx):
+    visitas = [visit(vid="a", minutes_ago=30), visit(vid="b", minutes_ago=300)]
+    r = await investigate(make_ctx(json_handler(ok(visitas))), IP, modules=["waf"],
+                          start=_ago(60), end=_ago(10))
+    assert r["summary"]["event_count"] == 2  # solo la visita "a" (2 acciones)
+
+
+async def test_investigate_alert_veredictos(make_ctx):
+    from imperva_mcp.tools.ip_investigation import investigate_alert_ips
+
+    # Ventana de alerta: [hace 35, hace 25] min. Consulta con margen 30: [hace 65, ahora].
+    casos = {
+        "ACTIVIDAD_EN_VENTANA": json_handler(ok([visit(minutes_ago=30)])),
+        "ACTIVIDAD_FUERA_DE_VENTANA": json_handler(ok([visit(minutes_ago=50)])),
+        "SIN_EVENTOS_DE_SEGURIDAD": json_handler(ok([visit(minutes_ago=200)])),
+        "SIN_COBERTURA": json_handler({}, 500),
+    }
+    for esperado, handler in casos.items():
+        r = await investigate_alert_ips(make_ctx(handler), [IP], _ago(25), 10, 30)
+        res = r["results"][0]
+        assert res["verdict"] == esperado, esperado
+        if esperado == "ACTIVIDAD_EN_VENTANA":
+            assert res["in_alert_window"]["event_count"] == 2
+            assert res["in_alert_window"]["mitigation_pct"] == 50.0
+        if esperado == "ACTIVIDAD_FUERA_DE_VENTANA":
+            assert res["in_alert_window"]["event_count"] == 0
+            assert res["query_window"]["event_count"] == 2
+    assert any("inicio de la visita" in x for x in r["limitations"])
+
+
+async def test_investigate_alert_reciente_y_validaciones(make_ctx):
+    from imperva_mcp.tools.ip_investigation import investigate_alert_ips
+
+    ctx = make_ctx(json_handler(ok([visit(minutes_ago=3)])))
+    # Alerta de hace 1 min: el margen posterior se recorta a ahora, no falla.
+    r = await investigate_alert_ips(ctx, [IP], _ago(1), 10, 30)
+    assert r["results"][0]["verdict"] == "ACTIVIDAD_EN_VENTANA"
+    for kw in ({"alert_time": _ago(-60)}, {"alert_time": "no-fecha"}, {"window_minutes": 0},
+               {"margin_minutes": -1}, {"ips": []}):
+        args = {"ips": [IP], "alert_time": _ago(5), **kw}
+        with pytest.raises(InputValidationError):
+            await investigate_alert_ips(ctx, **args)
+
+
+async def test_investigate_alert_via_mcp(make_ctx):
+    from fastmcp import Client
+
+    mcp = build_server(make_ctx(json_handler(ok([visit(minutes_ago=30)]))))
+    async with Client(mcp) as c:
+        r = await c.call_tool("investigate_alert", {"ips": [IP], "alert_time": _ago(25)})
+        assert r.data["results"][0]["verdict"] == "ACTIVIDAD_EN_VENTANA"
+        assert "SECRETO" not in json.dumps(r.data)
+        r = await c.call_tool("get_ip_attacks", {"ip": IP, "start": _ago(60), "end": _ago(10)})
+        assert r.data["total"] == 2

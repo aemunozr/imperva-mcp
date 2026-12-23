@@ -4,6 +4,7 @@ Las consultas funcionan con una cuenta real. Aquí se muestran las llamadas y c�
 
 | # | Caso | Cómo se responde | Cobertura |
 |---|---|---|---|
+| 0 | Contrastar una alerta del SIEM o del backend con hora concreta | `investigate_alert(ips, alert_time, window_minutes, margin_minutes, site_ids)` | Sí (WAF). Ver limitaciones de Visits |
 | 1 | Investigar una IP 24 h en ATO, ABP y WAF | `investigate_ip(ip, 24)` | WAF. ATO y ABP: `NOT_SUPPORTED` |
 | 2 | Credential Stuffing | No es posible: la API no trae resultado de autenticación | Limitación documentada |
 | 3 | Aplicaciones atacadas | `get_ip_targeted_sites`, `summary.targeted_applications` | Sí |

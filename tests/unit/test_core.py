@@ -211,3 +211,37 @@ def test_valores_reales_observados_en_visits():
     for rule in ("rule_action_block_user", "rule_action_block_ip"):
         assert normalize_action(f"api.rule_action_type.{rule}", None) == "blocked"
     assert normalize_action(None, "api.request_result.req_blocked_security") == "blocked"
+
+
+def test_parse_time_zonas():
+    from datetime import UTC, datetime
+
+    from imperva_mcp.core.collection import parse_time
+
+    # Sin zona: America/Santiago (diciembre = UTC-3).
+    assert parse_time("2026-12-21T10:00:00", "t") == datetime(2026, 12, 21, 13, 0, tzinfo=UTC)
+    assert parse_time("2026-12-21T10:00:00Z", "t") == datetime(2026, 12, 21, 10, 0, tzinfo=UTC)
+    assert parse_time("2026-12-21T10:00:00-03:00", "t").hour == 13
+    with pytest.raises(InputValidationError):
+        parse_time("ayer a las 10", "t")
+
+
+def test_resolve_window():
+    from datetime import UTC, datetime, timedelta
+
+    from imperva_mcp.core.collection import resolve_window
+
+    now = datetime.now(UTC)
+    s, e = resolve_window(24, None, None, 720)
+    assert abs((e - s) - timedelta(hours=24)) < timedelta(seconds=1)
+    iso = lambda d: d.isoformat()  # noqa: E731
+    s, e = resolve_window(1, iso(now - timedelta(hours=2)), iso(now - timedelta(hours=1)), 720)
+    assert e - s == timedelta(hours=1)
+    for start, end in [
+        (iso(now - timedelta(hours=1)), None),  # falta end
+        (iso(now - timedelta(hours=1)), iso(now - timedelta(hours=2))),  # end antes de start
+        (iso(now - timedelta(hours=1)), iso(now + timedelta(hours=1))),  # futuro
+        (iso(now - timedelta(hours=800)), iso(now - timedelta(hours=1))),  # demasiado antiguo
+    ]:
+        with pytest.raises(InputValidationError):
+            resolve_window(1, start, end, 720)

@@ -1,12 +1,18 @@
 # Catálogo de herramientas MCP
 
-Todas son de solo lectura (`readOnlyHint`). Parámetros comunes: `ip` (IPv4/IPv6), `lookback_hours` (1 a `MAX_LOOKBACK_HOURS`, defecto 168), `site_ids` (numéricos, o `IMPERVA_SITE_IDS`).
+Todas son de solo lectura (`readOnlyHint`). Parámetros comunes: `ip` (IPv4/IPv6), `site_ids` (numéricos, o `IMPERVA_SITE_IDS`) y la ventana temporal:
+
+- `lookback_hours` (1 a `MAX_LOOKBACK_HOURS`, defecto 168): las últimas N horas.
+- O bien `start` y `end` juntos, en ISO 8601. Sin zona horaria se asume `America/Santiago`. `end` no puede estar en el futuro y `start` no puede ser anterior a `MAX_LOOKBACK_HOURS`.
+
+`SIN_EVENTOS_DE_SEGURIDAD` no prueba que la IP no pasara por Imperva: la API de Visitas solo lista visitas con eventos de seguridad.
 
 ## Investigación
 
 | Herramienta | Uso |
 |---|---|
 | `investigate_ip` | Triage consolidado de una IP. `detail_level`: `summary` (N1), `detailed` (N2), `forensic` (N3). Los eventos solo se devuelven en `forensic` con `include_raw_events=true` (eventos normalizados y sanitizados, nunca la respuesta cruda) |
+| `investigate_alert` | Contrasta una alerta externa con Imperva para 1 a 10 IP. Recibe `alert_time`, `window_minutes` (defecto 10) y `margin_minutes` (defecto 30). Devuelve un `verdict` por IP: `ACTIVIDAD_EN_VENTANA`, `ACTIVIDAD_FUERA_DE_VENTANA`, `SIN_EVENTOS_DE_SEGURIDAD` o `SIN_COBERTURA` |
 | `investigate_ips` | Hasta 10 IP en lote, resumen compacto |
 | `compare_ips` | 2 a 10 IP: sitios, tipos de ataque y User Agents compartidos. Indicios, no atribución |
 

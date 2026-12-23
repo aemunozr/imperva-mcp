@@ -35,3 +35,10 @@ Limitaciones conocidas del modo descarga (README del descargador oficial `imperv
 - La URL de logs es propia de la cuenta y se obtiene en la consola.
 
 Antes de implementar: confirmar URL, cifrado, retención, tamaño de archivo y formato (CEF o LEEF) con una prueba que solo lea el índice.
+
+### Prueba de acceso a la descarga de logs (2026-12-21)
+
+- Método confirmado en el código oficial (`script/FileDownloader.py`, `script/LogsFileIndex.py`): `GET <Log server URL>logs.index` con autenticación básica `API_ID:API_KEY`.
+- Resultado: HTTP 401 (`nginx`) con dos claves distintas, desde el MCP y desde el navegador del usuario. El problema no es del cliente.
+- Actualización: con la clave regenerada, tras un tiempo de espera, `logs.index` respondió HTTP 200 (unos 9 MB, alrededor de 503.000 nombres de archivo `.log` con numeración correlativa). La causa del 401 más probable fue la propagación de la clave nueva. Estado: acceso confirmado al índice. No se ha descargado ningún archivo de log todavía.
+- TLS: el host requiere el almacén de certificados del sistema (`truststore`) en esta red. El almacén por defecto de Python falla.

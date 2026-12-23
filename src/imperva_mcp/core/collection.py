@@ -5,6 +5,7 @@ import ipaddress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from imperva_mcp.context import AppContext
 from imperva_mcp.core.capabilities import MODULES, is_supported
@@ -28,6 +29,42 @@ def validate_hours(hours: int, maximum: int) -> int:
     if not isinstance(hours, int) or isinstance(hours, bool) or not 1 <= hours <= maximum:
         raise InputValidationError(f"lookback_hours debe estar entre 1 y {maximum}")
     return hours
+
+
+LOCAL_TZ = ZoneInfo("America/Santiago")
+CLOCK_SKEW = timedelta(minutes=5)
+
+
+def parse_time(value: str, name: str) -> datetime:
+    """ISO 8601 a UTC. Sin zona horaria se interpreta como America/Santiago."""
+    try:
+        dt = datetime.fromisoformat(str(value).strip())
+    except ValueError as exc:
+        raise InputValidationError(
+            f"{name}: fecha ISO 8601 inválida (ej. 2026-12-21T10:05:00-03:00)"
+        ) from exc
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=LOCAL_TZ)
+    return dt.astimezone(UTC)
+
+
+def resolve_window(
+    lookback_hours: int, start: str | None, end: str | None, maximum_hours: int
+) -> tuple[datetime, datetime]:
+    """Ventana [start, end] en UTC. Sin start/end: las últimas `lookback_hours` horas."""
+    now = datetime.now(UTC)
+    if start is None and end is None:
+        return now - timedelta(hours=validate_hours(lookback_hours, maximum_hours)), now
+    if start is None or end is None:
+        raise InputValidationError("start y end deben indicarse juntos")
+    s, e = parse_time(start, "start"), parse_time(end, "end")
+    if e <= s:
+        raise InputValidationError("end debe ser posterior a start")
+    if e > now + CLOCK_SKEW:
+        raise InputValidationError("end no puede estar en el futuro")
+    if s < now - timedelta(hours=maximum_hours):
+        raise InputValidationError(f"start no puede ser anterior a {maximum_hours} horas atrás")
+    return s, min(e, now)
 
 
 def validate_limit(value: int, maximum: int, name: str = "max_events") -> int:
@@ -117,14 +154,13 @@ def _waf_status(ev: Evidence) -> str:
 async def collect(
     ctx: AppContext,
     ip: str,
-    lookback_hours: int,
+    window: tuple[datetime, datetime],
     site_ids: list[str],
     modules: list[str],
     max_events: int,
 ) -> Evidence:
     """Consulta los módulos pedidos. Los no soportados quedan como NOT_SUPPORTED."""
-    end = datetime.now(UTC)
-    ev = Evidence(ip=ip, start=end - timedelta(hours=lookback_hours), end=end)
+    ev = Evidence(ip=ip, start=window[0], end=window[1])
     for module in modules:
         if module != "waf" and not is_supported(module):
             ev.coverage[module] = "NOT_SUPPORTED"

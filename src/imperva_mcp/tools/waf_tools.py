@@ -10,7 +10,7 @@ from imperva_mcp.core.aggregation import aggregate, is_attack, is_suspicious_all
 from imperva_mcp.core.collection import (
     Evidence,
     collect,
-    validate_hours,
+    resolve_window,
     validate_ip,
     validate_limit,
 )
@@ -41,13 +41,13 @@ async def _run(
     ctx: AppContext,
     tool: str,
     ip: str,
-    hours: int,
+    window: tuple[int, str | None, str | None],
     sites: list[str] | None,
     shape: Callable[[Evidence], dict[str, Any]],
 ) -> dict[str, Any]:
     addr = validate_ip(ip)
     ev = await collect(
-        ctx, addr, validate_hours(hours, ctx.settings.max_lookback_hours),
+        ctx, addr, resolve_window(*window, ctx.settings.max_lookback_hours),
         validate_sites(sites), ["waf"], ctx.settings.max_events_limit,
     )
     audit(tool, ip=addr, status=ev.coverage.get("waf"), events=len(ev.events))
@@ -67,9 +67,10 @@ async def _run(
 def register(mcp: FastMCP, ctx: AppContext) -> None:
     def tool(name: str, doc: str, shape: Callable[[Evidence], dict[str, Any]]) -> None:
         async def fn(
-            ip: str, lookback_hours: int = 168, site_ids: list[str] | None = None
+            ip: str, lookback_hours: int = 168, site_ids: list[str] | None = None,
+            start: str | None = None, end: str | None = None,
         ) -> dict[str, Any]:
-            return await _run(ctx, name, ip, lookback_hours, site_ids, shape)
+            return await _run(ctx, name, ip, (lookback_hours, start, end), site_ids, shape)
 
         fn.__name__, fn.__doc__ = name, doc
         mcp.tool(annotations=_RO)(fn)
@@ -98,45 +99,47 @@ def register(mcp: FastMCP, ctx: AppContext) -> None:
     @mcp.tool(annotations=_RO)
     async def get_ip_waf_events(
         ip: str, lookback_hours: int = 168, site_ids: list[str] | None = None,
-        limit: int = 50, offset: int = 0,
+        limit: int = 50, offset: int = 0, start: str | None = None, end: str | None = None,
     ) -> dict[str, Any]:
         """Eventos WAF normalizados y sanitizados de una IP, paginados (limit máx. 200)."""
-        return await _run(ctx, "get_ip_waf_events", ip, lookback_hours, site_ids,
+        return await _run(ctx, "get_ip_waf_events", ip, (lookback_hours, start, end), site_ids,
                           lambda ev: _page(ev.events, limit, offset))
 
     @mcp.tool(annotations=_RO)
     async def get_ip_attacks(
         ip: str, lookback_hours: int = 168, site_ids: list[str] | None = None,
-        limit: int = 50, offset: int = 0,
+        limit: int = 50, offset: int = 0, start: str | None = None, end: str | None = None,
     ) -> dict[str, Any]:
         """Eventos de ataque detectados por Imperva para la IP (cualquier acción), paginados."""
-        return await _run(ctx, "get_ip_attacks", ip, lookback_hours, site_ids,
+        return await _run(ctx, "get_ip_attacks", ip, (lookback_hours, start, end), site_ids,
                           lambda ev: _page([e for e in ev.events if is_attack(e)], limit, offset))
 
     @mcp.tool(annotations=_RO)
     async def get_ip_blocked_requests(
         ip: str, lookback_hours: int = 168, site_ids: list[str] | None = None,
-        limit: int = 50, offset: int = 0,
+        limit: int = 50, offset: int = 0, start: str | None = None, end: str | None = None,
     ) -> dict[str, Any]:
         """Solicitudes bloqueadas o desafiadas por Imperva para la IP, paginadas."""
         mitigated = ("blocked", "challenged")
-        return await _run(ctx, "get_ip_blocked_requests", ip, lookback_hours, site_ids,
+        return await _run(ctx, "get_ip_blocked_requests", ip, (lookback_hours, start, end), site_ids,
                           lambda ev: _page([e for e in ev.events
                                             if e.normalized_action in mitigated], limit, offset))
 
     @mcp.tool(annotations=_RO)
     async def get_ip_allowed_suspicious_requests(
         ip: str, lookback_hours: int = 168, site_ids: list[str] | None = None,
-        limit: int = 50, offset: int = 0,
+        limit: int = 50, offset: int = 0, start: str | None = None, end: str | None = None,
     ) -> dict[str, Any]:
         """Ataques detectados que no fueron bloqueados ni desafiados. Permitido no implica explotación."""
-        return await _run(ctx, "get_ip_allowed_suspicious_requests", ip, lookback_hours, site_ids,
+        return await _run(ctx, "get_ip_allowed_suspicious_requests", ip,
+                          (lookback_hours, start, end), site_ids,
                           lambda ev: _page([e for e in ev.events if is_suspicious_allowed(e)],
                                            limit, offset))
 
     @mcp.tool(annotations=_RO)
     async def get_ip_sessions(
         ip: str, lookback_hours: int = 168, site_ids: list[str] | None = None, limit: int = 50,
+        start: str | None = None, end: str | None = None,
     ) -> dict[str, Any]:
         """Sesiones (visitas) de la IP agrupadas con acciones y User Agent. Sin IDs de sesión sensibles."""
 
@@ -155,4 +158,4 @@ def register(mcp: FastMCP, ctx: AppContext) -> None:
                     "sessions": sanitize_tree([{**g, "start_utc": g["start_utc"].isoformat()
                                                 if g["start_utc"] else None} for g in rows[-n:]])}
 
-        return await _run(ctx, "get_ip_sessions", ip, lookback_hours, site_ids, shape)
+        return await _run(ctx, "get_ip_sessions", ip, (lookback_hours, start, end), site_ids, shape)

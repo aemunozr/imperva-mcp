@@ -3,6 +3,7 @@
 import asyncio
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastmcp import FastMCP
@@ -11,9 +12,11 @@ from imperva_mcp import __version__
 from imperva_mcp.context import AppContext
 from imperva_mcp.core.aggregation import aggregate
 from imperva_mcp.core.collection import (
+    CLOCK_SKEW,
     Evidence,
     collect,
-    validate_hours,
+    parse_time,
+    resolve_window,
     validate_ip,
     validate_limit,
     validate_modules,
@@ -137,22 +140,101 @@ async def investigate(
     include_raw_events: bool = False,
     max_events: int = 1000,
     detail_level: DetailLevel = "summary",
+    start: str | None = None,
+    end: str | None = None,
 ) -> dict[str, Any]:
     started = time.monotonic()
     s = ctx.settings
     ip = validate_ip(ip)
-    hours = validate_hours(lookback_hours, s.max_lookback_hours)
+    window = resolve_window(lookback_hours, start, end, s.max_lookback_hours)
     limit = validate_limit(max_events, s.max_events_limit)
     mods = validate_modules(modules or ["ato", "abp", "waf", "analytics"])
     if detail_level not in _TOP:
         raise InputValidationError("detail_level: summary, detailed o forensic")
-    ev = await collect(ctx, ip, hours, validate_sites(site_ids), mods, limit)
+    ev = await collect(ctx, ip, window, validate_sites(site_ids), mods, limit)
     resp = build_response(
         ev, detail_level, include_timeline, include_raw_events, include_reputation, limit, started
     )
-    audit("investigate_ip", ip=ip, status=resp["status"], hours=hours, detail=detail_level,
-          events=resp["summary"]["event_count"])
+    audit("investigate_ip", ip=ip, status=resp["status"], start=window[0].isoformat(),
+          end=window[1].isoformat(), detail=detail_level, events=resp["summary"]["event_count"])
     return resp
+
+
+def _verdict(ev: Evidence, in_window: int, around: int) -> str:
+    """Resultado determinista. Sin cobertura o sin eventos nunca equivale a "limpio"."""
+    if not ev.any_success:
+        return "SIN_COBERTURA"
+    if in_window:
+        return "ACTIVIDAD_EN_VENTANA"
+    return "ACTIVIDAD_FUERA_DE_VENTANA" if around else "SIN_EVENTOS_DE_SEGURIDAD"
+
+
+async def investigate_alert_ips(
+    ctx: AppContext,
+    ips: list[str],
+    alert_time: str,
+    window_minutes: int = 10,
+    margin_minutes: int = 30,
+    site_ids: list[str] | None = None,
+    max_events: int = 1000,
+) -> dict[str, Any]:
+    if not ips or len(ips) > MAX_BATCH:
+        raise InputValidationError(f"ips: entre 1 y {MAX_BATCH} direcciones")
+    window_minutes = validate_limit(window_minutes, 1440, "window_minutes")
+    if not isinstance(margin_minutes, int) or isinstance(margin_minutes, bool) \
+            or not 0 <= margin_minutes <= 720:
+        raise InputValidationError("margin_minutes debe estar entre 0 y 720")
+    unique = list(dict.fromkeys(validate_ip(i) for i in ips))
+    a_end = parse_time(alert_time, "alert_time")
+    now = datetime.now(UTC)
+    if a_end > now + CLOCK_SKEW:
+        raise InputValidationError("alert_time no puede estar en el futuro")
+    a_start = a_end - timedelta(minutes=window_minutes)
+    margin = timedelta(minutes=margin_minutes)
+    # El margen posterior de una alerta reciente caería en el futuro: se recorta a ahora.
+    window = resolve_window(0, (a_start - margin).isoformat(), min(a_end + margin, now).isoformat(),
+                            ctx.settings.max_lookback_hours)
+    limit = validate_limit(max_events, ctx.settings.max_events_limit)
+    sites = validate_sites(site_ids)
+    sem = asyncio.Semaphore(BATCH_CONCURRENCY)
+
+    async def one(addr: str) -> dict[str, Any]:
+        async with sem:
+            ev = await collect(ctx, addr, window, sites, ["waf"], limit)
+        inside = [e for e in ev.events if e.timestamp and a_start <= e.timestamp <= a_end]
+        agg, agg_in = aggregate(ev.events), aggregate(inside)
+        audit("investigate_alert", ip=addr, status=ev.coverage.get("waf"), events=len(ev.events),
+              in_window=len(inside))
+        return {
+            "ip": addr,
+            "verdict": _verdict(ev, len(inside), len(ev.events)),
+            "waf_status": ev.coverage.get("waf"),
+            "in_alert_window": {
+                k: agg_in[k] for k in ("event_count", "request_count", "by_action", "mitigation_pct",
+                                       "top_attack_types", "top_sites", "top_urls")
+            },
+            "query_window": {
+                k: agg[k] for k in ("event_count", "request_count", "first_seen", "last_seen",
+                                    "by_action", "mitigation_pct", "top_sites", "behaviors")
+            },
+            "risk": score_risk(ev.events, agg, ev.coverage_ratio),
+            "timeline": build_timeline(ev.events, 1),
+            "errors": ev.errors,
+        }
+
+    results = await asyncio.gather(*(one(a) for a in unique))
+    return {
+        "alert_window": {"start": a_start.isoformat(), "end": a_end.isoformat()},
+        "query_window": {"start": window[0].isoformat(), "end": window[1].isoformat()},
+        "results": results,
+        "limitations": [
+            *BASE_LIMITATIONS,
+            "El timestamp es el inicio de la visita: una visita iniciada antes de la ventana de la "
+            "alerta y activa durante ella se cuenta en query_window, no en in_alert_window.",
+            "Imperva no ve el cuerpo de la solicitud ni la respuesta del backend (ej. códigos de "
+            "negocio). No puede confirmar qué datos se consultaron.",
+        ],
+    }
 
 
 def register(mcp: FastMCP, ctx: AppContext) -> None:
@@ -167,16 +249,42 @@ def register(mcp: FastMCP, ctx: AppContext) -> None:
         include_raw_events: bool = False,
         max_events: int = 1000,
         detail_level: DetailLevel = "summary",
+        start: str | None = None,
+        end: str | None = None,
     ) -> dict[str, Any]:
         """Investiga una IP (IPv4/IPv6) de forma consolidada en Imperva. Úsala primero para triage.
 
         Solo Cloud WAF devuelve datos hoy. ATO, ABP y Attack Analytics responden NOT_SUPPORTED
         (ver `coverage` y `limitations`). Un error de consulta no significa ausencia de actividad.
+        Ventana: últimas `lookback_hours`, o `start` y `end` en ISO 8601 (sin zona horaria se
+        asume America/Santiago). Para una alerta con hora concreta usa investigate_alert.
         `detail_level`: summary (N1), detailed (N2), forensic (N3; eventos solo con
         include_raw_events=true). `site_ids` numéricos o IMPERVA_SITE_IDS. Solo lectura.
         """
         return await investigate(ctx, ip, lookback_hours, site_ids, modules, include_timeline,
-                                 include_reputation, include_raw_events, max_events, detail_level)
+                                 include_reputation, include_raw_events, max_events, detail_level,
+                                 start, end)
+
+    @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True})
+    async def investigate_alert(
+        ips: list[str],
+        alert_time: str,
+        window_minutes: int = 10,
+        margin_minutes: int = 30,
+        site_ids: list[str] | None = None,
+        max_events: int = 1000,
+    ) -> dict[str, Any]:
+        """Contrasta una alerta externa (SIEM, backend) con Imperva para 1 a 10 IP.
+
+        `alert_time`: hora de la alerta en ISO 8601 (sin zona horaria se asume
+        America/Santiago). La ventana de la alerta es [alert_time - window_minutes, alert_time];
+        se consulta además `margin_minutes` antes y después. `verdict` por IP:
+        ACTIVIDAD_EN_VENTANA, ACTIVIDAD_FUERA_DE_VENTANA, SIN_EVENTOS_DE_SEGURIDAD o
+        SIN_COBERTURA. SIN_EVENTOS_DE_SEGURIDAD no prueba que la IP no pasara por Imperva:
+        Visits solo lista visitas con eventos de seguridad. Solo lectura.
+        """
+        return await investigate_alert_ips(ctx, ips, alert_time, window_minutes, margin_minutes,
+                                           site_ids, max_events)
 
     @mcp.tool(annotations={"readOnlyHint": True, "openWorldHint": True})
     async def investigate_ips(
@@ -184,6 +292,8 @@ def register(mcp: FastMCP, ctx: AppContext) -> None:
         lookback_hours: int = 168,
         site_ids: list[str] | None = None,
         max_events: int = 500,
+        start: str | None = None,
+        end: str | None = None,
     ) -> dict[str, Any]:
         """Investiga hasta 10 IP en lote (resumen compacto por IP). Para una sola IP usa investigate_ip."""
         if not ips or len(ips) > MAX_BATCH:
@@ -194,7 +304,7 @@ def register(mcp: FastMCP, ctx: AppContext) -> None:
         async def one(addr: str) -> dict[str, Any]:
             async with sem:
                 r = await investigate(ctx, addr, lookback_hours, site_ids, ["waf"], False,
-                                      False, False, max_events, "summary")
+                                      False, False, max_events, "summary", start, end)
                 return {k: r[k] for k in ("ip", "status", "risk", "summary", "coverage", "errors")}
 
         return {"results": await asyncio.gather(*(one(a) for a in unique))}
@@ -205,6 +315,8 @@ def register(mcp: FastMCP, ctx: AppContext) -> None:
         lookback_hours: int = 168,
         site_ids: list[str] | None = None,
         max_events: int = 500,
+        start: str | None = None,
+        end: str | None = None,
     ) -> dict[str, Any]:
         """Compara 2 a 10 IP: coincidencias de sitios, tipos de ataque y User Agents.
 
@@ -214,13 +326,13 @@ def register(mcp: FastMCP, ctx: AppContext) -> None:
             raise InputValidationError(f"ips: entre 2 y {MAX_BATCH} direcciones")
         unique = list(dict.fromkeys(validate_ip(i) for i in ips))
         sem = asyncio.Semaphore(BATCH_CONCURRENCY)
-        hours = validate_hours(lookback_hours, ctx.settings.max_lookback_hours)
+        window = resolve_window(lookback_hours, start, end, ctx.settings.max_lookback_hours)
         limit = validate_limit(max_events, ctx.settings.max_events_limit)
         sites = validate_sites(site_ids)
 
         async def one(addr: str) -> tuple[str, Evidence]:
             async with sem:
-                return addr, await collect(ctx, addr, hours, sites, ["waf"], limit)
+                return addr, await collect(ctx, addr, window, sites, ["waf"], limit)
 
         runs = await asyncio.gather(*(one(a) for a in unique))
         per_ip, shared = {}, {"sites": {}, "attack_types": {}, "user_agents": {}}

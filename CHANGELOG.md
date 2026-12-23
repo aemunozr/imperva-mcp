@@ -1,5 +1,12 @@
 # Cambios
 
+## Sin publicar
+
+- Ventana absoluta (`start`, `end`, ISO 8601) en todas las herramientas de investigación. Sin zona horaria se asume `America/Santiago`.
+- Nueva herramienta `investigate_alert`: contrasta una alerta externa con Imperva para 1 a 10 IP, con veredicto determinista por IP. Probada con datos reales.
+- Las respuestas advierten que Visits solo lista visitas con eventos de seguridad.
+- Configuración de descarga de logs (`IMPERVA_LOGS_*`). El acceso responde 401, ver `docs/api_gaps.md`.
+
 ## 0.1.0 (2026-12-21)
 
 - Fase 0: inventario de API y brechas (`docs/api_*.md`).

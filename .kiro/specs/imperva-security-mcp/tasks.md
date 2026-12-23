@@ -20,6 +20,9 @@
 ## Fase 3: Herramientas MCP
 - [x] 12 herramientas WAF por IP, `get_site_attack_summary`, diagnóstico
 - [x] `investigate_ip`, `investigate_ips`, `compare_ips`
+- [x] Ventana absoluta (`start`/`end`) e `investigate_alert` (probada con datos reales)
+- [ ] BLOQUEADO: conector de logs (HTTP 401 en `logs.index`, ver `docs/api_gaps.md`)
+- [ ] Siguiente: conteo de valores distintos por IP (requiere logs), nombres de sitio en respuestas
 - [ ] Pendiente: `get_attack_details`, `get_security_overview`, `list_available_sites` (sin contrato revisado)
 
 ## Fase 4: Análisis
