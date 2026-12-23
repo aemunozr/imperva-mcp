@@ -17,10 +17,19 @@ def _top(counter: Counter, n: int) -> list[dict[str, Any]]:
 # Señales de automatización observadas en datos reales de Visits (valores originales de Imperva).
 AUTOMATION_CLIENT_TYPES = ("hacking tool", "bot")
 AUTOMATION_APPLICATIONS = ("bot", "headless", "impersonator", "http library", "webclient")
+# Prefijos de violaciones de ABP que indican automatización (observados en logs reales).
+AUTOMATION_SIGNALS = ("automation_", "known_violator", "jsat_browser_impostor", "bot_confidence_high")
+
+
+def is_automation_signal(ev: NormalizedEvent) -> bool:
+    """ABP reporta violaciones de automatización (nombres originales). No prueba malicia."""
+    return any(s.startswith(AUTOMATION_SIGNALS) for s in ev.bot_signals or [])
 
 
 def is_bot_signal(ev: NormalizedEvent) -> bool:
     """Indicio de automatización según clasificación original de Imperva. No prueba malicia."""
+    if ev.product == "abp":
+        return is_automation_signal(ev)
     app = (ev.bot_classification or "").lower()
     ctype = (ev.client_type or "").lower()
     return (
@@ -80,5 +89,6 @@ def aggregate(events: list[NormalizedEvent], top_n: int = 5) -> dict[str, Any]:
         "top_signatures": _top(Counter(e.signature for e in attacks), top_n),
         "top_user_agents": _top(Counter(e.user_agent for e in events), top_n),
         "bot_classifications": _top(Counter(e.bot_classification for e in events), top_n),
+        "top_bot_signals": _top(Counter(s for e in events for s in e.bot_signals or []), top_n),
         "behaviors": behaviors,
     }

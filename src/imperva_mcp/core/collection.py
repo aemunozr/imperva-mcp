@@ -10,11 +10,14 @@ from zoneinfo import ZoneInfo
 from imperva_mcp.context import AppContext
 from imperva_mcp.core.capabilities import MODULES, is_supported
 from imperva_mcp.core.deduplication import deduplicate
+from imperva_mcp.core.log_search import LogSearch, search_logs
 from imperva_mcp.core.normalizer import normalize_visit
 from imperva_mcp.exceptions import ImpervaMCPError, InputValidationError, NotConfiguredError
 from imperva_mcp.models.events import NormalizedEvent
 
-VALID_MODULES = ("ato", "abp", "waf", "analytics")
+VALID_MODULES = ("ato", "abp", "waf", "analytics", "waf_logs")
+# Módulos que salen de la descarga de logs: una sola búsqueda sirve a ambos.
+LOG_MODULES = {"abp": "abp", "waf_logs": "waf_logs"}
 _OK = {"SUCCESS": 1.0, "NO_DATA": 1.0, "PARTIAL": 0.5}
 
 
@@ -90,6 +93,9 @@ class Evidence:
     errors: list[str] = field(default_factory=list)
     coverage: dict[str, str] = field(default_factory=dict)
     limitations: list[str] = field(default_factory=list)
+    # Eventos de los logs (product "abp" o "waf_logs"). Se guardan aparte de los de Visits para
+    # no contar dos veces el mismo evento de seguridad.
+    log_events: list[NormalizedEvent] = field(default_factory=list)
 
     @property
     def coverage_ratio(self) -> float:
@@ -161,7 +167,13 @@ async def collect(
 ) -> Evidence:
     """Consulta los módulos pedidos. Los no soportados quedan como NOT_SUPPORTED."""
     ev = Evidence(ip=ip, start=window[0], end=window[1])
+    log_mods = [m for m in modules if m in LOG_MODULES]
+    if log_mods:
+        found = await search_logs_for(ctx, [ip], window)
+        apply_logs(ev, found, log_mods, max_events)
     for module in modules:
+        if module in LOG_MODULES:
+            continue
         if module != "waf" and not is_supported(module):
             ev.coverage[module] = "NOT_SUPPORTED"
             ev.sources.append({"source": module, "status": "NOT_SUPPORTED",
@@ -184,3 +196,37 @@ async def collect(
             if any(s.get("truncated") for s in ev.sources):
                 ev.limitations.append("waf: resultados truncados por max_events; datos incompletos.")
     return ev
+
+
+async def search_logs_for(
+    ctx: AppContext, ips: list[str], window: tuple[datetime, datetime]
+) -> LogSearch | NotConfiguredError:
+    """Una búsqueda en los logs para varias IP (cada archivo se descarga una sola vez)."""
+    try:
+        client = ctx.logs()
+    except NotConfiguredError as exc:
+        return exc
+    s = ctx.settings
+    return await search_logs(client, set(ips), window[0], window[1], s.logs_max_files, s.logs_max_mb)
+
+
+def apply_logs(
+    ev: Evidence, found: LogSearch | NotConfiguredError, modules: list[str], max_events: int
+) -> None:
+    if isinstance(found, NotConfiguredError):
+        for m in modules:
+            ev.coverage[m] = "NOT_SUPPORTED" if m == "abp" else found.status
+            ev.sources.append({"source": m, "status": ev.coverage[m]})
+        ev.limitations.append(f"{', '.join(modules)}: {found}. Ver docs/configuration.md.")
+        return
+    events = found.events.get(ev.ip, [])
+    for m in modules:
+        mine = [e for e in events if e.product == m][-max_events:]
+        ev.log_events += mine
+        status = found.status
+        if status == "SUCCESS" and not mine:
+            status = "NO_DATA"
+        ev.coverage[m] = status
+        ev.sources.append({"source": m, "status": status, "events": len(mine), **found.meta()})
+    ev.errors += found.errors
+    ev.limitations += found.limitations

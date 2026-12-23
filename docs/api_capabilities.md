@@ -17,7 +17,8 @@ Solo la consulta de visitas por IP está VALIDATED, de forma parcial (un sitio d
 | Eventos de DDoS de infraestructura | DDoS | DOCUMENTED | `POST /api/v1/infra/events` | Sin filtro por IP atacante |
 | Eventos ATO por IP | ATO | UNVERIFIED | | Sin contrato público encontrado |
 | Autenticación exitosa o fallida | ATO | NOT_AVAILABLE | | No hay evidencia explícita en la API de Visitas |
-| Eventos ABP por IP, puntaje de bot | ABP | NOT_AVAILABLE | | Solo entrega de logs SIEM |
+| Eventos ABP por IP (categoría, acción, violaciones) | ABP | VALIDATED (logs) | Descarga de logs, JSON | Unas 48 h de retención. Sin puntaje numérico de bot en los campos observados |
+| Tráfico permitido por IP (Access Logs) | WAF | VALIDATED (logs) | Descarga de logs, CEF | Lo que Visits no muestra. Muestreado en ventanas largas |
 | Incidentes y campañas | Attack Analytics | UNVERIFIED | | Sin contrato |
 | Reputación de IP | Reputación | NOT_AVAILABLE | | Sin API pública de Imperva |
 | Listar sitios | Gestión de sitios | UNVERIFIED | | Se requiere confirmar el endpoint de lectura de la API de Gestión de Sitios (no revisado) |

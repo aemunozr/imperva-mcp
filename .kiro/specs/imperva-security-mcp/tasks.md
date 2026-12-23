@@ -21,8 +21,9 @@
 - [x] 12 herramientas WAF por IP, `get_site_attack_summary`, diagnóstico
 - [x] `investigate_ip`, `investigate_ips`, `compare_ips`
 - [x] Ventana absoluta (`start`/`end`) e `investigate_alert` (probada con datos reales)
-- [ ] BLOQUEADO: conector de logs (HTTP 401 en `logs.index`, ver `docs/api_gaps.md`)
-- [ ] Siguiente: conteo de valores distintos por IP (requiere logs), nombres de sitio en respuestas
+- [x] Conector de logs (ABP y Access Logs WAF) en `investigate_ip` e `investigate_alert`, probado con datos reales
+- [ ] Decidir: recolector continuo con resumen por IP (evita el muestreo y amplía la retención)
+- [ ] Siguiente: detector de firma de robot, conteo de RUT distintos por IP (solo número), lista de bots conocidos, nombres de sitio en respuestas
 - [ ] Pendiente: `get_attack_details`, `get_security_overview`, `list_available_sites` (sin contrato revisado)
 
 ## Fase 4: Análisis

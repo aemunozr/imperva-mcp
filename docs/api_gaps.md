@@ -40,5 +40,21 @@ Antes de implementar: confirmar URL, cifrado, retención, tamaño de archivo y f
 
 - Método confirmado en el código oficial (`script/FileDownloader.py`, `script/LogsFileIndex.py`): `GET <Log server URL>logs.index` con autenticación básica `API_ID:API_KEY`.
 - Resultado: HTTP 401 (`nginx`) con dos claves distintas, desde el MCP y desde el navegador del usuario. El problema no es del cliente.
-- Actualización: con la clave regenerada, tras un tiempo de espera, `logs.index` respondió HTTP 200 (unos 9 MB, alrededor de 503.000 nombres de archivo `.log` con numeración correlativa). La causa del 401 más probable fue la propagación de la clave nueva. Estado: acceso confirmado al índice. No se ha descargado ningún archivo de log todavía.
+- Actualización: con la clave regenerada, tras un tiempo de espera, `logs.index` respondió HTTP 200 (unos 9 MB, alrededor de 503.000 nombres de archivo `.log` con numeración correlativa). La causa del 401 más probable fue la propagación de la clave nueva. Estado: acceso confirmado al índice.
+
+### Formato observado en descargas reales (solo lectura, en memoria)
+
+| Aspecto | Observado |
+|---|---|
+| Volumen | Unos 230 archivos y unos 90 MB por minuto. 400 archivos (unos 157 MB) cubren pocos minutos |
+| Tipos mezclados en el índice | ABP en JSON (lista de registros, sin cabecera, sin cifrar ni comprimir, unos 100 registros por archivo, segundos de tráfico) y WAF en CEF (cabecera más `\|==\|`, comprimido con zlib, sin cifrar, unas 1.100 líneas y unos 8 minutos por archivo) |
+| ABP: campos útiles | `client.ip`, `@timestamp` (ms), `imperva.ids.site_name`, `imperva.abp.category` (`suspicious`, `no_violations`, `no_selector`, `mitigated`), `monitor_action` (`block`, `captcha`, `identify`, `captcha_cleared`, vacío), `bot_violations`, `bot_behaviors`, `bot_deciding_condition_names`, `policy_name`, `requests_per_minute`, `http.request.method`, `url.path`, `user_agent.original` |
+| ABP: campos sensibles a descartar | `url.query`, cabeceras (`headers_*`, `imperva.headers`), `cookie_names`, `token_id`, `fpid`, `zid`, `zuid`, `pid`, `hsig`, `tls_fingerprint` |
+| WAF CEF: campos útiles | `src`, `start` (ms), `act` (`REQ_PASSED`, `REQ_CACHED_FRESH`, `REQ_BAD_CLIENT_CLOSED_CONNECTION`...), `sourceServiceName`, `requestMethod`, `cn1` (código HTTP), `request`, `requestClientApplication`. Nombre de evento en la cabecera CEF (`Normal` para tráfico sin amenaza) |
+| WAF CEF: campos sensibles a descartar | **`postbody`** (cuerpo de solicitudes POST: se observaron RUT, puede contener credenciales), `cs4` (contiene identificadores de cliente), `ref` (referer con parámetros) |
+| Diferencia con Visits | Los logs incluyen el tráfico permitido sin eventos de seguridad (Access Logs). Visits no |
+| Cobertura del índice | Unos 510.000 archivos, que cubren unas 48 horas (muestra del 2026-12-23: del 21-12 15:23 al 23-12 15:33, hora de Chile) |
+| Lectura parcial | El servidor ignora `Range` (siempre responde 200 con el archivo completo). No se puede detectar el tipo sin descargar |
+| Consecuencia de diseño | No se puede descargar una hora completa por alerta (unos 5 GB). El conector debe acotar por número de archivo, con tope de archivos y megabytes, y avisar del recorte |
+
 - TLS: el host requiere el almacén de certificados del sistema (`truststore`) en esta red. El almacén por defecto de Python falla.

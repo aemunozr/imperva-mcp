@@ -32,7 +32,7 @@ set PYTHONPATH=src && .venv\Scripts\python scripts\test_connection.py
 
 ## Kiro
 
-Kiro Desktop: copia `examples\kiro-mcp.json` a `.kiro\settings\mcp.json` del proyecto (o a la configuración de usuario), reemplaza `RUTA_DEL_PROYECTO` y define `IMPERVA_API_ID`, `IMPERVA_API_KEY` e `IMPERVA_SITE_IDS` como variables de entorno. El servidor también lee `.env` en la raíz del proyecto.
+Kiro Desktop: copia `examples\kiro-mcp.json` a `.kiro\settings\mcp.json` del proyecto (o a la configuración de usuario) y reemplaza `RUTA_DEL_PROYECTO`. El servidor lee la configuración del `.env` de la raíz del proyecto. No pongas credenciales en el bloque `env` de `mcp.json`: las variables de entorno tienen prioridad sobre el `.env`, y una referencia `${VAR}` sin definir lo anularía.
 
 Kiro CLI: usa el mismo bloque `mcpServers`. No se verificó contra una versión concreta del CLI. Confirma la ubicación del archivo con la documentación de tu versión.
 

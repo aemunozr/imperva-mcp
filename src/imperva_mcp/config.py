@@ -18,9 +18,13 @@ class Settings(BaseSettings):
     account_id: str | None = None
 
     # Descarga de logs (Log Integration, modo pull). Credenciales propias de esa página de la consola.
+    logs_enabled: bool = False
     logs_url: str | None = None
     logs_api_id: str | None = None
     logs_api_key: SecretStr | None = None
+    # Topes por búsqueda: entran unos 90 MB de logs por minuto y no hay filtro por IP en origen.
+    logs_max_files: int = 200
+    logs_max_mb: float = 100
 
     waf_enabled: bool = False
     # Lista separada por comas de sitios consultables por defecto.

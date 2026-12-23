@@ -17,7 +17,7 @@ copy .env.example .env
 ```
 
 1. Completa `.env` (clave API de solo lectura, `IMPERVA_WAF_ENABLED=true`, `IMPERVA_SITE_IDS`).
-2. Copia `examples\kiro-mcp.json` a `.kiro\settings\mcp.json` (o fusiona la entrada `imperva-security` en tu configuración) y reemplaza `RUTA_DEL_PROYECTO`. Define `IMPERVA_API_ID`, `IMPERVA_API_KEY` e `IMPERVA_SITE_IDS` como variables de entorno del sistema.
+2. Copia `examples\kiro-mcp.json` a `.kiro\settings\mcp.json` (o fusiona la entrada `imperva-security` en tu configuración) y reemplaza `RUTA_DEL_PROYECTO`. La configuración se lee del `.env`.
 3. Verifica: `.venv\Scripts\python scripts\smoke_test.py` y `.venv\Scripts\python -m pytest`.
 
 Más detalle en [docs/installation.md](docs/installation.md) y [docs/configuration.md](docs/configuration.md).

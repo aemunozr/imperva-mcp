@@ -30,6 +30,8 @@ class NormalizedEvent(BaseModel):
     signature: str | None = None
     bot_classification: str | None = None
     client_type: str | None = None
+    # Violaciones y comportamientos de ABP con sus nombres originales.
+    bot_signals: list[str] | None = None
     bot_score: float | None = None
     authentication_result: str | None = None
     original_action: str | None = None

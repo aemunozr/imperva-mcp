@@ -49,9 +49,12 @@ def build_findings(events: list[NormalizedEvent], agg: dict[str, Any]) -> list[d
     attacks = [e for e in events if is_attack(e)]
     allowed = [e for e in attacks if is_suspicious_allowed(e)]
     severe = [e for e in attacks if any(k in (e.attack_type or "") for k in SEVERE_KEYWORDS)]
-    bots = [e for e in events if is_bot_signal(e)]
+    bots = [e for e in events if e.product != "abp" and is_bot_signal(e)]
+    abp_auto = [e for e in events if e.product == "abp" and is_bot_signal(e)]
+    abp_open = [e for e in abp_auto if e.normalized_action not in ("blocked", "challenged")]
     window = {"start": agg["first_seen"], "end": agg["last_seen"]}
     limit_waf = "Solo Cloud WAF. Timestamps con precisión de inicio de visita."
+    limit_abp = "Logs de ABP, posiblemente muestreados. Las violaciones son indicios, no prueba de malicia."
     specs = [
         (
             "F-WAF-ATTACKS", attacks, "high" if severe else "medium", "high",
@@ -68,6 +71,13 @@ def build_findings(events: list[NormalizedEvent], agg: dict[str, Any]) -> list[d
             "Imperva clasifica parte del tráfico de esta IP como automatización (clientType, "
             "clientApplication o regla distil_bad_bots, valores originales).",
             "Distinguir bots legítimos de maliciosos con contexto adicional.",
+        ),
+        (
+            "F-ABP-AUTOMATION", abp_auto, "medium" if abp_open else "low", "high",
+            f"ABP reportó violaciones de automatización en {len(abp_auto)} solicitud(es) "
+            f"(nombres originales en top_bot_signals); {len(abp_open)} sin bloqueo ni desafío.",
+            "Confirmar si es un bot conocido (monitoreo, proveedor) o automatización no autorizada. "
+            "Revisar la política de ABP si la categoría es no_selector.",
         ),
         (
             "F-MULTI-TARGET",
@@ -91,10 +101,10 @@ def build_findings(events: list[NormalizedEvent], agg: dict[str, Any]) -> list[d
             "severity": sev,
             "confidence": conf,
             "evidence": _refs(evs),
-            "source": "imperva_waf",
+            "source": "imperva_abp_logs" if fid.startswith("F-ABP") else "imperva_waf",
             "time_range": window,
             "recommendation": rec + " (informativo, sin acción automática)",
-            "limitations": [limit_waf],
+            "limitations": [limit_abp if fid.startswith("F-ABP") else limit_waf],
         }
         for fid, evs, sev, conf, desc, rec in specs
         if evs

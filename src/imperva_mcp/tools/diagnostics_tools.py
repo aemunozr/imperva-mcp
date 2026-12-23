@@ -31,6 +31,7 @@ def register(mcp: FastMCP, ctx: AppContext) -> None:
         return {
             "version": __version__,
             "waf_enabled": s.waf_enabled,
+            "logs_enabled": s.logs_enabled,
             "site_ids_configured": len(s.default_site_ids),
             "credentials": credentials_status(s),
             "cache_enabled": s.cache_enabled,

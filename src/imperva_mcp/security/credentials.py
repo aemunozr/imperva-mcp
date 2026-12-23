@@ -16,4 +16,7 @@ def credentials_status(settings: Settings) -> dict[str, bool]:
         "api_id_set": bool(settings.api_id),
         "api_key_set": bool(settings.api_key),
         "account_id_set": bool(settings.account_id),
+        "logs_api_id_set": bool(settings.logs_api_id),
+        "logs_api_key_set": bool(settings.logs_api_key),
+        "logs_url_set": bool(settings.logs_url),
     }

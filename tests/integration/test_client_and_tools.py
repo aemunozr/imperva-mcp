@@ -228,7 +228,8 @@ async def test_herramientas_via_mcp(make_ctx):
         assert IP in r.data["per_ip"]
         r = await c.call_tool("get_mcp_health", {})
         assert r.data["credentials"] == {"api_id_set": True, "api_key_set": True,
-                                         "account_id_set": False}
+                                         "account_id_set": False, "logs_api_id_set": False,
+                                         "logs_api_key_set": False, "logs_url_set": False}
         assert SECRET_KEY not in json.dumps(r.data)
         with pytest.raises(Exception, match="IP"):
             await c.call_tool("investigate_ip", {"ip": "xx"})

@@ -5,7 +5,9 @@
 - Ventana absoluta (`start`, `end`, ISO 8601) en todas las herramientas de investigación. Sin zona horaria se asume `America/Santiago`.
 - Nueva herramienta `investigate_alert`: contrasta una alerta externa con Imperva para 1 a 10 IP, con veredicto determinista por IP. Probada con datos reales.
 - Las respuestas advierten que Visits solo lista visitas con eventos de seguridad.
-- Configuración de descarga de logs (`IMPERVA_LOGS_*`). El acceso responde 401, ver `docs/api_gaps.md`.
+- Conector de descarga de logs (`IMPERVA_LOGS_*`): módulos `abp` y `waf_logs` en `investigate_ip` e `investigate_alert`. Ubica la ventana por búsqueda binaria, con topes de archivos y MB, en memoria. Lista cerrada de campos: nunca devuelve cuerpos POST, query, cabeceras, cookies, tokens ni huellas. Probado con la cuenta real.
+- Hallazgo `F-ABP-AUTOMATION` con las violaciones originales de ABP.
+- Dependencia nueva: `truststore` (TLS con el almacén del sistema para el servidor de logs).
 
 ## 0.1.0 (2026-12-21)
 

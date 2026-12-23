@@ -5,6 +5,9 @@
 | Control | Dónde | Prueba |
 |---|---|---|
 | Solo lectura: allowlist `(método, ruta)` | `clients/base_client.py` | `test_solo_lectura_allowlist`, `test_allowlist_cerrada` |
+| Logs: solo GET de `logs.index` y nombres `<n>_<n>.log`, host `logsN.incapsula.com`, HTTPS, TLS con el almacén del sistema | `clients/logs_client.py` | `test_cliente_valida_url_y_credenciales`, `test_cliente_solo_nombres_de_log_y_errores` |
+| Logs: lista cerrada de campos (sin `postbody`, `qstr`, `url.query`, referer, cabeceras, cookies, tokens, JA4/TLS, `xff`, lat/long, VID) | `core/log_parser.py` | `test_cef_solo_campos_permitidos`, `test_abp_solo_campos_permitidos_y_acciones` |
+| Logs: archivos cifrados se omiten (el MCP no gestiona claves privadas) | `core/log_parser.py` | `test_ipv6_normalizada_y_cifrado` |
 | Allowlist de host, HTTPS obligatorio, sin redirecciones | `base_client` | `test_host_y_credenciales` |
 | TLS verificado (sin `verify=False`) | `base_client` | Revisión de código, `test_connection.py` |
 | Validación de IP, horas, límites, módulos, `site_ids` | `core/collection`, `tools/` | `test_entradas_invalidas`, `test_ip_invalida` |

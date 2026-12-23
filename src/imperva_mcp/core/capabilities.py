@@ -18,9 +18,20 @@ MODULES: dict[str, dict[str, str]] = {
         "note": "Sin API pública de consulta encontrada. Alternativa: logs SIEM. Ver docs/api_gaps.md.",
     },
     "abp": {
-        "api_status": "NOT_AVAILABLE",
-        "supported": "no",
-        "note": "Solo entrega de logs SIEM. Ver docs/api_gaps.md.",
+        "api_status": "VALIDATED",
+        "supported": "logs",
+        "note": (
+            "Por descarga de logs (IMPERVA_LOGS_ENABLED). Validado con la cuenta real (2026-12-23). "
+            "Unas 48 h de retención; búsqueda con tope de archivos, puede ser muestreada."
+        ),
+    },
+    "waf_logs": {
+        "api_status": "VALIDATED",
+        "supported": "logs",
+        "note": (
+            "Access Logs del WAF por descarga de logs: incluye tráfico permitido sin eventos de "
+            "seguridad. Mismas condiciones que abp."
+        ),
     },
     "analytics": {
         "api_status": "UNVERIFIED",
@@ -46,7 +57,8 @@ def is_supported(module: str) -> bool:
 
 def capabilities_report(settings: Settings) -> dict:
     return {
-        "validation": "WAF Visits: parcial (1 sitio QA, 2026-12-21). Resto sin validar.",
+        "validation": "WAF Visits parcial (2026-12-21). Logs ABP y WAF validados (2026-12-23).",
         "waf_enabled": settings.waf_enabled,
+        "logs_enabled": settings.logs_enabled,
         "modules": MODULES,
     }

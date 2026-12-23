@@ -3,12 +3,6 @@
     "imperva-security": {
       "command": "RUTA_DEL_PROYECTO\\.venv\\Scripts\\python.exe",
       "args": ["-m", "imperva_mcp.server"],
-      "env": {
-        "IMPERVA_WAF_ENABLED": "true",
-        "IMPERVA_API_ID": "${IMPERVA_API_ID}",
-        "IMPERVA_API_KEY": "${IMPERVA_API_KEY}",
-        "IMPERVA_SITE_IDS": "${IMPERVA_SITE_IDS}"
-      },
       "disabled": false
     }
   }

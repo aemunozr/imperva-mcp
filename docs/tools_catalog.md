@@ -12,7 +12,7 @@ Todas son de solo lectura (`readOnlyHint`). Parámetros comunes: `ip` (IPv4/IPv6
 | Herramienta | Uso |
 |---|---|
 | `investigate_ip` | Triage consolidado de una IP. `detail_level`: `summary` (N1), `detailed` (N2), `forensic` (N3). Los eventos solo se devuelven en `forensic` con `include_raw_events=true` (eventos normalizados y sanitizados, nunca la respuesta cruda) |
-| `investigate_alert` | Contrasta una alerta externa con Imperva para 1 a 10 IP. Recibe `alert_time`, `window_minutes` (defecto 10) y `margin_minutes` (defecto 30). Devuelve un `verdict` por IP: `ACTIVIDAD_EN_VENTANA`, `ACTIVIDAD_FUERA_DE_VENTANA`, `SIN_EVENTOS_DE_SEGURIDAD` o `SIN_COBERTURA` |
+| `investigate_alert` | (Con logs: ver la sección de logs.) Contrasta una alerta externa con Imperva para 1 a 10 IP. Recibe `alert_time`, `window_minutes` (defecto 10) y `margin_minutes` (defecto 30). Devuelve un `verdict` por IP: `ACTIVIDAD_EN_VENTANA`, `ACTIVIDAD_FUERA_DE_VENTANA`, `SIN_EVENTOS_DE_SEGURIDAD` o `SIN_COBERTURA` |
 | `investigate_ips` | Hasta 10 IP en lote, resumen compacto |
 | `compare_ips` | 2 a 10 IP: sitios, tipos de ataque y User Agents compartidos. Indicios, no atribución |
 
@@ -32,6 +32,15 @@ Todas son de solo lectura (`readOnlyHint`). Parámetros comunes: `ip` (IPv4/IPv6
 | `get_ip_sessions` | Visitas agrupadas |
 | `get_ip_mitigations` | Acciones y porcentaje de mitigación sobre ataques |
 | `get_ip_timeline` | Línea horaria UTC y `America/Santiago` |
+
+## Logs descargables (ABP y acceso WAF)
+
+Con `IMPERVA_LOGS_ENABLED=true`:
+
+- `investigate_ip` acepta los módulos `abp` (logs de ABP: categoría, acción, violaciones y comportamientos con sus nombres originales) y `waf_logs` (Access Logs: todo el tráfico, incluido el permitido sin eventos de seguridad). Sus resúmenes van en `abp` y `waf_logs` de la respuesta. El riesgo suma Visits y ABP; los access logs no se suman para no contar dos veces los eventos de seguridad.
+- `investigate_alert` lee los logs una sola vez para todas las IP y agrega `logs_in_alert_window`, `logs_query_window`, `logs_status` y `logs_search` (archivos leídos, MB, si hubo muestreo y retención disponible). `use_logs=false` lo evita.
+- Nunca se devuelven cuerpos POST, query, referer, cabeceras, cookies, tokens, huellas TLS ni geolocalización precisa: el parser solo extrae una lista cerrada de campos.
+- Retención de unas 48 horas y búsqueda muestreada en ventanas largas. Ver `configuration.md`.
 
 ## Sitio y diagnóstico
 
